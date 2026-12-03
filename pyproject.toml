@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "heavylock"
+version = "0.1.0"
+description = "One heavy job at a time on a small machine: a machine-wide queue for builds, browser tests and encodes started by coding agents."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+heavylock = "heavylock.core:main"
