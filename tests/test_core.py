@@ -8,13 +8,13 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from heavylock import core  # noqa: E402
+from raynsis_governor import core  # noqa: E402
 
 
 class Lock(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.patch = mock.patch.dict(os.environ, {"HEAVYLOCK_HOME": self.tmp.name, "HEAVYLOCK_MAX_LOAD": "8"})
+        self.patch = mock.patch.dict(os.environ, {"RAYNSIS_GOVERNOR_HOME": self.tmp.name, "RAYNSIS_GOVERNOR_MAX_LOAD": "8"})
         self.patch.start()
 
     def tearDown(self):

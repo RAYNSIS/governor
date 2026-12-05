@@ -1,12 +1,12 @@
 """One heavy job at a time, and none while the machine is already drowning.
 
 Several coding agents on an 8 or 16 GB laptop will happily start a build, a browser test and a video encode in
-the same minute. Each is fine alone; together they push the machine into swap and everything stalls. heavylock is
+the same minute. Each is fine alone; together they push the machine into swap and everything stalls. raynsis-governor is
 a machine-wide queue for those jobs:
 
-    heavylock run -- npm run build
+    raynsis-governor run -- npm run build
 
-waits until (1) no other heavylock job is running and (2) the load average is under the limit, then runs the
+waits until (1) no other raynsis-governor job is running and (2) the load average is under the limit, then runs the
 command and releases the lock, whatever the exit code. Agents do not need to know about each other.
 
 The lock is a single JSON file. A lock whose process is gone is taken over, so a crash never blocks the queue.
@@ -26,7 +26,7 @@ DEFAULT_MAX_WAIT = 30 * 60
 
 
 def home() -> Path:
-    return Path(os.environ.get("HEAVYLOCK_HOME") or Path.home() / ".heavylock")
+    return Path(os.environ.get("RAYNSIS_GOVERNOR_HOME") or Path.home() / ".raynsis-governor")
 
 
 def lock_path() -> Path:
@@ -34,9 +34,9 @@ def lock_path() -> Path:
 
 
 def load_limit() -> float:
-    """Jobs wait while the 1-minute load average is above this. Default: 2 x CPU count. Override: HEAVYLOCK_MAX_LOAD."""
+    """Jobs wait while the 1-minute load average is above this. Default: 2 x CPU count. Override: RAYNSIS_GOVERNOR_MAX_LOAD."""
     try:
-        return float(os.environ["HEAVYLOCK_MAX_LOAD"])
+        return float(os.environ["RAYNSIS_GOVERNOR_MAX_LOAD"])
     except (KeyError, ValueError):
         return 2.0 * (os.cpu_count() or 4)
 
@@ -51,6 +51,17 @@ def current_load() -> float:
 def alive(pid: int) -> bool:
     if pid <= 0:
         return False
+    if os.name == "nt":
+        # On Windows os.kill(pid, 0) sends CTRL_C_EVENT instead of probing, so ask the kernel.
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # access denied: the process exists
+        code = ctypes.c_ulong()
+        ok = k32.GetExitCodeProcess(handle, ctypes.byref(code))
+        k32.CloseHandle(handle)
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
     try:
         os.kill(pid, 0)
         return True
@@ -134,16 +145,16 @@ def run(command: list, label: str = None, max_wait: float = DEFAULT_MAX_WAIT) ->
     ok, waited, reason = wait_and_acquire(label, max_wait)
     if not ok:
         log({"event": "gave_up", "label": label, "waited": round(waited), "reason": reason})
-        sys.stderr.write(f"heavylock: gave up after {waited:.0f}s: {reason}\n")
+        sys.stderr.write(f"raynsis-governor: gave up after {waited:.0f}s: {reason}\n")
         return 75                              # EX_TEMPFAIL: try again later
     if waited >= POLL_SECONDS:
-        sys.stderr.write(f"heavylock: waited {waited:.0f}s ({reason})\n")
+        sys.stderr.write(f"raynsis-governor: waited {waited:.0f}s ({reason})\n")
     started = time.time()
     code = 1
     try:
         code = subprocess.call(command)
     except FileNotFoundError:
-        sys.stderr.write(f"heavylock: command not found: {command[0]}\n")
+        sys.stderr.write(f"raynsis-governor: command not found: {command[0]}\n")
         code = 127
     finally:
         release()
@@ -152,6 +163,11 @@ def run(command: list, label: str = None, max_wait: float = DEFAULT_MAX_WAIT) ->
 
 
 def main(argv=None) -> int:
+    for _s in (sys.stdout, sys.stderr):  # Windows pipes default to a legacy code page
+        try:
+            _s.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "run":
         rest = argv[1:]
@@ -172,7 +188,7 @@ def main(argv=None) -> int:
         print(f'load {current_load():.1f} (limit {load_limit():.1f})')
         print(f'running: "{h["label"]}" (pid {h["pid"]}, {time.time() - h["since"]:.0f}s)' if h else "running: nothing")
         return 0
-    print("usage: heavylock run [--label NAME] [--max-wait SECONDS] -- COMMAND...\n       heavylock status")
+    print("usage: raynsis-governor run [--label NAME] [--max-wait SECONDS] -- COMMAND...\n       raynsis-governor status")
     return 2
 
 
